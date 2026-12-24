@@ -11,23 +11,16 @@ import reactor.core.publisher.Mono;
 @AllArgsConstructor
 public class CachedSitemapGetter {
 
-    private final AsyncCache<String, String> cache = Caffeine.newBuilder()
-        .expireAfterWrite(Duration.ofSeconds(30))
-        .maximumSize(8)
-        .buildAsync();
+    private final AsyncCache<String, SitemapSnapshot> cache = Caffeine.newBuilder()
+            .expireAfterWrite(Duration.ofSeconds(30))
+            .maximumSize(8)
+            .buildAsync();
 
-    private final DefaultSitemapEntryLister lister;
+    private final SitemapSnapshotBuilder snapshotBuilder;
 
-    public Mono<String> get(SitemapGeneratorOptions options) {
+    public Mono<SitemapSnapshot> get(SitemapGeneratorOptions options) {
         String key = options.getSiteUrl().toString();
         return Mono.fromFuture(() ->
-            cache.get(key, (k, executor) ->
-                lister.list(options)
-                    .collectList()
-                    .map(entries -> new SitemapBuilder().buildSitemapXml(entries))
-                    .defaultIfEmpty("")
-                    .toFuture()
-            )
-        );
+                cache.get(key, (k, executor) -> snapshotBuilder.build(options).toFuture()));
     }
 }

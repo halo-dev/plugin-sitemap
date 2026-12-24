@@ -16,10 +16,8 @@ public class SitemapPlugin extends BasePlugin {
     }
 
     @Override
-    public void start() {
-    }
+    public void start() {}
 
     @Override
-    public void stop() {
-    }
+    public void stop() {}
 }

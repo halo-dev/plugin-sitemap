@@ -1,0 +1,59 @@
+apiVersion: plugin.halo.run/v1alpha1
+kind: ExtensionPointDefinition
+metadata:
+  name: sitemap-source
+spec:
+  className: run.halo.sitemap.SitemapSource
+  displayName: "Sitemap 数据源"
+  description: "用于向站点地图提供公开可访问的页面链接"
+  type: MULTI_INSTANCE
+---
+apiVersion: plugin.halo.run/v1alpha1
+kind: ExtensionDefinition
+metadata:
+  name: sitemap-posts-source
+spec:
+  className: run.halo.sitemap.source.PostSitemapSource
+  extensionPointName: sitemap-source
+  displayName: "文章"
+  description: "将已发布且公开的文章添加到站点地图"
+---
+apiVersion: plugin.halo.run/v1alpha1
+kind: ExtensionDefinition
+metadata:
+  name: sitemap-pages-source
+spec:
+  className: run.halo.sitemap.source.SinglePageSitemapSource
+  extensionPointName: sitemap-source
+  displayName: "页面"
+  description: "将已发布且公开的自定义页面添加到站点地图"
+---
+apiVersion: plugin.halo.run/v1alpha1
+kind: ExtensionDefinition
+metadata:
+  name: sitemap-categories-source
+spec:
+  className: run.halo.sitemap.source.CategorySitemapSource
+  extensionPointName: sitemap-source
+  displayName: "分类"
+  description: "将分类页面添加到站点地图"
+---
+apiVersion: plugin.halo.run/v1alpha1
+kind: ExtensionDefinition
+metadata:
+  name: sitemap-tags-source
+spec:
+  className: run.halo.sitemap.source.TagSitemapSource
+  extensionPointName: sitemap-source
+  displayName: "标签"
+  description: "将标签页面添加到站点地图"
+---
+apiVersion: plugin.halo.run/v1alpha1
+kind: ExtensionDefinition
+metadata:
+  name: sitemap-list-pages-source
+spec:
+  className: run.halo.sitemap.source.ListPagesSitemapSource
+  extensionPointName: sitemap-source
+  displayName: "列表页"
+  description: "将首页、归档、分类与标签列表页添加到站点地图"
