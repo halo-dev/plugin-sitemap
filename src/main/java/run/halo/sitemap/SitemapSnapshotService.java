@@ -26,6 +26,7 @@ public class SitemapSnapshotService {
     private final Clock clock;
     private final ConcurrentHashMap<String, Mono<SitemapSnapshot>> inFlight = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Instant> retryAfter = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, SitemapBuildFailure> lastFailures = new ConcurrentHashMap<>();
 
     @Autowired
     public SitemapSnapshotService(
@@ -112,6 +113,7 @@ public class SitemapSnapshotService {
             if (previous != null) {
                 return previous;
             }
+            lastFailures.remove(siteKey);
             var startedAt = System.nanoTime();
             Mono.defer(() -> {
                         if (reuseAvailableSnapshot) {
@@ -121,13 +123,16 @@ public class SitemapSnapshotService {
                     })
                     .doOnSuccess(snapshot -> {
                         retryAfter.remove(siteKey);
+                        lastFailures.remove(siteKey);
                         log.debug(
                                 "Sitemap snapshot ready for {} in {} ms",
                                 siteUrl,
                                 Duration.ofNanos(System.nanoTime() - startedAt).toMillis());
                     })
                     .doOnError(error -> {
-                        retryAfter.put(siteKey, clock.instant().plus(REFRESH_RETRY_DELAY));
+                        var occurredAt = clock.instant();
+                        retryAfter.put(siteKey, occurredAt.plus(REFRESH_RETRY_DELAY));
+                        lastFailures.put(siteKey, new SitemapBuildFailure(occurredAt, errorMessage(error)));
                         log.warn("Failed to generate sitemap snapshot for {}", siteUrl, error);
                     })
                     .doFinally(signal -> inFlight.remove(siteKey, pending))
@@ -143,6 +148,31 @@ public class SitemapSnapshotService {
         return Mono.fromCallable(() -> snapshotStore.loadCurrent(siteUrl))
                 .subscribeOn(Schedulers.boundedElastic())
                 .flatMap(current -> current.isPresent() ? Mono.just(current.get()) : buildAndPublish(options));
+    }
+
+    Mono<Boolean> triggerRefresh(SitemapGeneratorOptions options) {
+        return Mono.defer(() -> {
+            var siteKey = snapshotStore.siteKey(options.getSiteUrl());
+            if (inFlight.containsKey(siteKey)) {
+                return Mono.just(false);
+            }
+            refresh(options).subscribe(snapshot -> {}, error -> {});
+            return Mono.just(true);
+        });
+    }
+
+    boolean isRefreshing(SitemapGeneratorOptions options) {
+        return inFlight.containsKey(snapshotStore.siteKey(options.getSiteUrl()));
+    }
+
+    Optional<SitemapBuildFailure> getLastFailure(SitemapGeneratorOptions options) {
+        return Optional.ofNullable(lastFailures.get(snapshotStore.siteKey(options.getSiteUrl())));
+    }
+
+    void clearFailureState(SitemapGeneratorOptions options) {
+        var siteKey = snapshotStore.siteKey(options.getSiteUrl());
+        retryAfter.remove(siteKey);
+        lastFailures.remove(siteKey);
     }
 
     private Mono<SitemapSnapshot> buildAndPublish(SitemapGeneratorOptions options) {
@@ -185,8 +215,13 @@ public class SitemapSnapshotService {
         });
     }
 
-    private boolean isExpired(SitemapSnapshot snapshot, Duration refreshInterval) {
+    boolean isExpired(SitemapSnapshot snapshot, Duration refreshInterval) {
         return !clock.instant().isBefore(snapshot.generatedAt().plus(refreshInterval));
+    }
+
+    private static String errorMessage(Throwable error) {
+        var message = error.getMessage();
+        return message == null || message.isBlank() ? error.getClass().getSimpleName() : message;
     }
 
     private boolean isInBackoff(String siteKey) {

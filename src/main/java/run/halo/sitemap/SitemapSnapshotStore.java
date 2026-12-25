@@ -59,6 +59,10 @@ public class SitemapSnapshotStore {
         deleteRecursivelyQuietly(cacheRoot);
     }
 
+    void deleteSite(URL siteUrl) {
+        deleteRecursivelyQuietly(siteDirectory(siteUrl));
+    }
+
     String siteKey(URL siteUrl) {
         try {
             var digest = MessageDigest.getInstance("SHA-256")

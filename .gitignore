@@ -71,3 +71,5 @@ application-local.yaml
 application-local.properties
 
 /workplace/
+/ui/node_modules/
+/ui/build/
