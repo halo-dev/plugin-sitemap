@@ -1,19 +1,27 @@
 package run.halo.sitemap;
 
+import java.nio.file.Path;
+import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
 
-public record SitemapSnapshot(String indexXml, Map<String, String> pageXmlByFilename) {
+public record SitemapSnapshot(
+        String generationId,
+        Path directory,
+        Instant generatedAt,
+        Path indexFile,
+        Map<String, Path> pageFiles,
+        int urlCount) {
 
     public SitemapSnapshot {
-        pageXmlByFilename = Map.copyOf(pageXmlByFilename);
+        pageFiles = Map.copyOf(pageFiles);
     }
 
     public boolean isEmpty() {
-        return pageXmlByFilename.isEmpty();
+        return indexFile == null;
     }
 
-    public Optional<String> pageXml(String filename) {
-        return Optional.ofNullable(pageXmlByFilename.get(filename));
+    public Optional<Path> pageFile(String filename) {
+        return Optional.ofNullable(pageFiles.get(filename));
     }
 }

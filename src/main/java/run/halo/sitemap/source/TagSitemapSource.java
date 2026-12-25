@@ -1,18 +1,26 @@
 package run.halo.sitemap.source;
 
-import java.util.Comparator;
+import static org.springframework.data.domain.Sort.Order.asc;
+import static run.halo.app.extension.ExtensionUtil.notDeleting;
+
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Component;
-import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 import run.halo.app.core.extension.content.Tag;
+import run.halo.app.extension.ListOptions;
+import run.halo.app.extension.PageRequestImpl;
 import run.halo.app.extension.ReactiveExtensionClient;
 import run.halo.sitemap.SitemapEntry;
+import run.halo.sitemap.SitemapPage;
 import run.halo.sitemap.SitemapSource;
 
 @Component
 @RequiredArgsConstructor
 public class TagSitemapSource implements SitemapSource {
+
+    private static final Sort DEFAULT_SORT = Sort.by(asc("metadata.creationTimestamp"), asc("metadata.name"));
 
     private final ReactiveExtensionClient client;
 
@@ -22,13 +30,15 @@ public class TagSitemapSource implements SitemapSource {
     }
 
     @Override
-    public Flux<SitemapEntry> list() {
-        return client.list(
-                        Tag.class,
-                        tag -> tag.getMetadata().getDeletionTimestamp() == null,
-                        Comparator.comparing(tag -> tag.getMetadata().getCreationTimestamp()))
-                .map(Tag::getStatusOrDefault)
-                .filter(status -> StringUtils.isNotBlank(status.getPermalink()))
-                .map(status -> new SitemapEntry(status.getPermalink()));
+    public Mono<SitemapPage> list(int page, int size) {
+        var options = ListOptions.builder().andQuery(notDeleting()).build();
+        return client.listBy(Tag.class, options, PageRequestImpl.of(page, size, DEFAULT_SORT))
+                .map(result -> new SitemapPage(
+                        result.getItems().stream()
+                                .map(Tag::getStatusOrDefault)
+                                .filter(status -> StringUtils.isNotBlank(status.getPermalink()))
+                                .map(status -> new SitemapEntry(status.getPermalink()))
+                                .toList(),
+                        result.hasNext()));
     }
 }

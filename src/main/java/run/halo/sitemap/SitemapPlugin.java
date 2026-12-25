@@ -11,8 +11,11 @@ import run.halo.app.plugin.PluginContext;
 @Component
 public class SitemapPlugin extends BasePlugin {
 
-    public SitemapPlugin(PluginContext pluginContext) {
+    private final SitemapSnapshotStore snapshotStore;
+
+    public SitemapPlugin(PluginContext pluginContext, SitemapSnapshotStore snapshotStore) {
         super(pluginContext);
+        this.snapshotStore = snapshotStore;
     }
 
     @Override
@@ -20,4 +23,9 @@ public class SitemapPlugin extends BasePlugin {
 
     @Override
     public void stop() {}
+
+    @Override
+    public void delete() {
+        snapshotStore.deleteAll();
+    }
 }

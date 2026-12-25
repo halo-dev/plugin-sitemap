@@ -2,7 +2,9 @@
 
 ## 如何扩展 Sitemap 数据源
 
-从 sitemap 插件 v1.4.0 开始，支持通过扩展点向站点地图提供页面链接。其他插件发布的文档、瞬间、论坛帖子等内容都可以通过这种方式加入 `/sitemap.xml`。
+从 sitemap 插件 v1.4.0 开始，支持通过分页扩展点向站点地图提供页面链接。其他插件发布的文档、瞬间、论坛帖子等内容都可以通过这种方式加入 `/sitemap.xml`。
+
+站点地图不会在每次请求时重新查询所有内容：插件按刷新周期生成快照并保存到磁盘，访问 `/sitemap.xml` 或子 sitemap 时直接读取磁盘文件。快照过期后会先返回旧快照，同时在后台重建，重建失败时继续保留旧快照。
 
 ### 步骤 1：引入 API 依赖
 
@@ -43,16 +45,31 @@ sitemap 仓库推送 `main` 分支时会发布 `gradle.properties` 中的 SNAPSH
 
 ### 步骤 2：实现 `SitemapSource`
 
-创建一个类实现 `run.halo.sitemap.SitemapSource`，返回该插件中公开可访问的页面链接：
+创建一个类实现 `run.halo.sitemap.SitemapSource`，按页返回该插件中公开可访问的页面链接。推荐直接使用 Halo 的 `ReactiveExtensionClient.listBy` 和 `PageRequestImpl` 进行分页查询：
 
 ```java
 package run.halo.moments;
 
-import reactor.core.publisher.Flux;
+import static org.springframework.data.domain.Sort.Order.asc;
+import static run.halo.app.extension.index.query.Queries.equal;
+
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Sort;
+import reactor.core.publisher.Mono;
+import run.halo.app.extension.ListOptions;
+import run.halo.app.extension.PageRequestImpl;
+import run.halo.app.extension.ReactiveExtensionClient;
 import run.halo.sitemap.SitemapEntry;
+import run.halo.sitemap.SitemapPage;
 import run.halo.sitemap.SitemapSource;
 
+@RequiredArgsConstructor
 public class MomentsSitemapSource implements SitemapSource {
+
+    private static final Sort SORT =
+        Sort.by(asc("metadata.creationTimestamp"), asc("metadata.name"));
+
+    private final ReactiveExtensionClient client;
 
     @Override
     public String name() {
@@ -60,11 +77,17 @@ public class MomentsSitemapSource implements SitemapSource {
     }
 
     @Override
-    public Flux<SitemapEntry> list() {
-        return Flux.just(
-            new SitemapEntry("/moments/hello"),
-            new SitemapEntry("/moments/world")
-        );
+    public Mono<SitemapPage> list(int page, int size) {
+        var options = ListOptions.builder()
+            .andQuery(equal("spec.visible", "PUBLIC"))
+            .build();
+        return client.listBy(Moment.class, options, PageRequestImpl.of(page, size, SORT))
+            .map(result -> new SitemapPage(
+                result.getItems().stream()
+                    .map(moment -> new SitemapEntry(
+                        "/moments/" + moment.getMetadata().getName()))
+                    .toList(),
+                result.hasNext()));
     }
 }
 ```
@@ -73,12 +96,14 @@ public class MomentsSitemapSource implements SitemapSource {
 
 - `name()` 必须全局唯一，且只包含小写字母、数字和连字符，例如 `moments`、`docsme-docs`。该值会用于子 sitemap 路径 `/sitemaps/{name}-{page}.xml`，发布后请保持稳定。
 - 内置来源使用了 `posts`、`pages`、`categories`、`tags`、`list-pages`，第三方来源应避免同名；名称冲突时只保留先被发现的来源并记录警告。
+- `list(int page, int size)` 从 `1` 开始按页读取，sitemap 插件会持续调用直到 `SitemapPage.hasNext()` 返回 `false`。插件当前传入的 `size` 为 `1000`，实现方应使用这个大小做分页查询，不要一次性读取全部数据再在内存中截断，也不能返回超过 `size` 条数据。过滤后中间页可以暂时为空但继续返回 `hasNext=true`，连续 100 页没有新增 URL 时插件会停止读取该来源。
+- `SitemapPage` 包含当前页的 `List<SitemapEntry>` 和 `hasNext`。使用 `ListResult.hasNext()` 即可正确表达是否还有下一页；最后一页返回 `false`。
 - `loc` 返回原始 URL 或站内路径，不需要拼域名、不需要做 XML 转义。推荐返回以 `/` 开头的站内路径，由 sitemap 插件根据当前站点地址解析。`loc` 需是符合 URI 规范的地址，空格和非 ASCII 字符应使用 URL 编码。
 - `lastModifiedTime` 可选，传入内容的真实修改时间即可。
 - 只返回公开可访问的规范链接，不要包含草稿、非公开、已删除或重定向页面。
 - 不需要返回 `priority` 或 `changefreq`。
-- 返回 `Flux` 即可，sitemap 插件会按最终 URL 全局去重，并负责分片：单个来源的读取超时为 10 秒，单个子 sitemap 最多包含 50,000 个 URL 且不超过 50MB，超过限制会自动拆分为 `{name}-1.xml`、`{name}-2.xml` 等。
-- 某个来源超时或报错时会跳过该来源并记录警告，不影响其他来源生成。
+- sitemap 插件会边读取边写入磁盘，并按最终 URL 全局去重，不需要插件自己处理跨来源重复。单个子 sitemap 最多包含 50,000 个 URL 且不超过 50MB，超过限制会自动拆分为 `{name}-1.xml`、`{name}-2.xml` 等。
+- 单页读取超时为 10 秒；任意一页超时或报错时，本次生成会跳过该来源并删除已经写出的部分文件，同时记录警告，不影响其他来源生成。
 
 ### 步骤 3：声明扩展
 
@@ -140,8 +165,16 @@ spec:
 
 ## Sitemap 输出结构
 
-- `/sitemap.xml`：站点地图索引（`sitemapindex`），列出所有子 sitemap。
-- `/sitemaps/{name}-{page}.xml`：按数据源和分页拆分的子 sitemap（`urlset`），每页最多 50,000 个 URL、50MB。
+- `/sitemap.xml`：站点地图索引（`sitemapindex`），列出所有子 sitemap，内容来自磁盘快照。
+- `/sitemaps/{name}-{page}.xml`：按数据源和分页拆分的子 sitemap（`urlset`），每页最多 50,000 个 URL、50MB，同样直接从磁盘快照流式返回。
 - `robots.txt`：仍然只声明 `/sitemap.xml`，搜索引擎会通过索引发现所有子 sitemap。
 
-单个数据源超过 50,000 个 URL 时会自动分页，例如 `/sitemaps/posts-1.xml`、`/sitemaps/posts-2.xml`。单个数据源超时（10 秒）或出错时会跳过该数据源并记录警告，不影响其他数据源生成。
+单个数据源超过 50,000 个 URL 时会自动分页，例如 `/sitemaps/posts-1.xml`、`/sitemaps/posts-2.xml`。单个数据源在任意一页超时（10 秒）或出错时会整源跳过，不影响其他数据源生成。
+
+## 快照刷新与缓存
+
+- 站点地图快照保存在 Halo 工作目录的 `plugins/sitemap-cache` 目录中，新快照会先在临时目录中完整生成，再原子切换为当前版本；同时保留上一代快照，避免正在读取的子 sitemap 在刷新瞬间失效。
+- 在后台管理站的插件设置中，可以通过「自动刷新间隔（小时）」调整刷新周期，默认 6 小时，允许范围为 1 到 168 小时。
+- 快照过期后，`/sitemap.xml` 会立即返回旧快照，并在后台触发一次重建；同一站点的并发重建会合并为一次。重建失败时保留旧快照，并在一分钟内不重复重试。
+- 已有快照后，子 sitemap 请求只读取磁盘快照，不触发数据源查询；首次尚无快照时会先同步生成一次。历史内容变更会在下一次快照刷新时体现。
+- 卸载插件时会清理站点地图缓存目录。

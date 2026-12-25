@@ -7,9 +7,11 @@ import java.nio.charset.StandardCharsets;
 import lombok.AllArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
+import org.springframework.web.reactive.function.BodyInserters;
 import org.springframework.web.reactive.function.server.RouterFunction;
 import org.springframework.web.reactive.function.server.RouterFunctions;
 import org.springframework.web.reactive.function.server.ServerRequest;
@@ -28,31 +30,31 @@ public class SitemapPluginConfig {
     private final String defaultRule = "User-agent: *\nDisallow: /console";
 
     @Bean
-    RouterFunction<ServerResponse> sitemapRouterFunction(CachedSitemapGetter cachedSitemapGetter) {
+    RouterFunction<ServerResponse> sitemapRouterFunction(SitemapSnapshotService snapshotService) {
         var xmlMediaType = new MediaType(MediaType.TEXT_XML, StandardCharsets.UTF_8);
         return RouterFunctions.route()
                 .GET(
                         "/sitemap.xml",
                         accept(MediaType.TEXT_XML),
-                        request -> cachedSitemapGetter
-                                .get(buildOptions(request))
+                        request -> snapshotService
+                                .getIndex(buildOptions(request))
                                 .flatMap(snapshot -> {
                                     if (snapshot.isEmpty()) {
                                         return ServerResponse.noContent().build();
                                     }
                                     return ServerResponse.ok()
                                             .contentType(xmlMediaType)
-                                            .bodyValue(snapshot.indexXml());
+                                            .body(BodyInserters.fromResource(
+                                                    new FileSystemResource(snapshot.indexFile())));
                                 }))
                 .GET("/sitemaps/{filename}", accept(MediaType.TEXT_XML), request -> {
                     var filename = request.pathVariable("filename");
-                    return cachedSitemapGetter.get(buildOptions(request)).flatMap(snapshot -> {
-                        var pageXml = snapshot.pageXml(filename).orElse(null);
-                        if (pageXml == null) {
-                            return ServerResponse.notFound().build();
-                        }
-                        return ServerResponse.ok().contentType(xmlMediaType).bodyValue(pageXml);
-                    });
+                    return snapshotService
+                            .getPage(buildOptions(request), filename)
+                            .flatMap(page -> page.map(path -> ServerResponse.ok()
+                                            .contentType(xmlMediaType)
+                                            .body(BodyInserters.fromResource(new FileSystemResource(path))))
+                                    .orElseGet(() -> ServerResponse.notFound().build()));
                 })
                 .build();
     }

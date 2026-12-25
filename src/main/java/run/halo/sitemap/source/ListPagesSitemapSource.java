@@ -5,13 +5,14 @@ import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Component;
-import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 import run.halo.app.extension.ConfigMap;
 import run.halo.app.extension.ReactiveExtensionClient;
 import run.halo.app.infra.SystemSetting;
 import run.halo.app.infra.SystemSetting.ThemeRouteRules;
 import run.halo.app.infra.utils.JsonUtils;
 import run.halo.sitemap.SitemapEntry;
+import run.halo.sitemap.SitemapPage;
 import run.halo.sitemap.SitemapSource;
 
 @Component
@@ -26,7 +27,10 @@ public class ListPagesSitemapSource implements SitemapSource {
     }
 
     @Override
-    public Flux<SitemapEntry> list() {
+    public Mono<SitemapPage> list(int page, int size) {
+        if (page > 1) {
+            return Mono.just(SitemapPage.empty());
+        }
         return client.fetch(ConfigMap.class, SystemSetting.SYSTEM_CONFIG)
                 .mapNotNull(ConfigMap::getData)
                 .map(data -> {
@@ -34,14 +38,17 @@ public class ListPagesSitemapSource implements SitemapSource {
                             .filter(StringUtils::isNotBlank)
                             .map(json -> JsonUtils.jsonToObject(json, ThemeRouteRules.class))
                             .orElseGet(ThemeRouteRules::empty);
-                    return List.of(
-                            "/",
-                            pathOrDefault(themeRouteRules.getTags(), "/tags"),
-                            pathOrDefault(themeRouteRules.getCategories(), "/categories"),
-                            pathOrDefault(themeRouteRules.getArchives(), "/archives"));
+                    List<SitemapEntry> entries = List.of(
+                                    "/",
+                                    pathOrDefault(themeRouteRules.getTags(), "/tags"),
+                                    pathOrDefault(themeRouteRules.getCategories(), "/categories"),
+                                    pathOrDefault(themeRouteRules.getArchives(), "/archives"))
+                            .stream()
+                            .map(SitemapEntry::new)
+                            .toList();
+                    return new SitemapPage(entries, false);
                 })
-                .flatMapMany(Flux::fromIterable)
-                .map(SitemapEntry::new);
+                .defaultIfEmpty(SitemapPage.empty());
     }
 
     private String pathOrDefault(String path, String defaultPath) {
