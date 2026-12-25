@@ -8,14 +8,14 @@ Halo 的站点 Sitemap 链接生成插件
 
 其他插件可以通过 `SitemapSource` 扩展点向站点地图提供公开页面链接，接入方式见 [开发文档](docs/developer.md)。
 
-扩展点 API 坐标：`run.halo.sitemap:api:1.4.0`（Maven Central）。`main` 分支推送会发布 `gradle.properties` 中的 SNAPSHOT 版本，推送 `v*` 标签会发布对应的正式版本。
+![](./images/preview.png)
 
 ## 使用方式
 
 1. 下载，目前提供以下两个下载方式：
-    - GitHub Releases：访问 [Releases](https://github.com/halo-sigs/plugin-sitemap/releases) 下载 Assets 中的 JAR 文件。
-    - Halo 应用市场：<https://halo.run/store/apps/app-QDFMI>。
-2. 插件安装和更新方式可参考：<https://docs.halo.run/user-guide/plugins>。
+    - GitHub Releases：访问 [Releases](https://github.com/halo-dev/plugin-sitemap/releases) 下载 Assets 中的 JAR 文件。
+    - Halo 应用市场：<https://www.halo.run/store/apps/app-QDFMI>。
+2. 插件安装和更新方式可参考：<https://docs.halo.run/guide/use/plugins>。
 
 ## 开发环境
 
@@ -32,20 +32,5 @@ cd path/to/plugin-sitemap
 ```
 
 ```bash
-./gradlew build
-```
-
-修改 Halo 配置文件：
-
-```yaml
-halo:
-  plugin:
-    runtime-mode: development
-    classes-directories:
-      - "build/classes"
-      - "build/resources"
-    lib-directories:
-      - "libs"
-    fixedPluginPath:
-      - "/path/to/plugin-sitemap"
+./gradlew haloServer
 ```
