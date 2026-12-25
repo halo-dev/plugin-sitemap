@@ -206,6 +206,53 @@ class SitemapSnapshotServiceTest {
     }
 
     @Test
+    void tracksAndClearsBuildFailure() {
+        when(snapshotBuilder.build(any(), any())).thenReturn(Mono.error(new IllegalStateException("failed")));
+
+        StepVerifier.create(service.refresh(options)).verifyError(IllegalStateException.class);
+
+        var failure = service.getLastFailure(options).orElseThrow();
+        assertEquals(clock.instant(), failure.occurredAt());
+        assertEquals("failed", failure.message());
+
+        service.clearFailureState(options);
+        assertTrue(service.getLastFailure(options).isEmpty());
+
+        when(snapshotBuilder.build(any(), any())).thenAnswer(invocation -> {
+            Path staging = invocation.getArgument(1);
+            writeSnapshotFiles(staging, List.of("posts-1.xml"));
+            return Mono.just(new SitemapBuildResult(List.of("posts-1.xml"), 1));
+        });
+        assertNotNull(service.getIndex(options).block());
+        verify(snapshotBuilder, times(2)).build(any(), any());
+    }
+
+    @Test
+    void triggersBackgroundRefreshAndDeduplicatesConcurrentTriggers() throws Exception {
+        var started = new CountDownLatch(1);
+        var buildGate = Sinks.<SitemapBuildResult>one();
+        when(snapshotBuilder.build(any(), any())).thenAnswer(invocation -> {
+            Path staging = invocation.getArgument(1);
+            writeSnapshotFiles(staging, List.of("posts-1.xml"));
+            started.countDown();
+            return buildGate.asMono();
+        });
+
+        assertTrue(service.triggerRefresh(options).block());
+        assertTrue(started.await(2, TimeUnit.SECONDS));
+        assertTrue(service.isRefreshing(options));
+        assertFalse(service.triggerRefresh(options).block());
+
+        buildGate.tryEmitValue(new SitemapBuildResult(List.of("posts-1.xml"), 1));
+        awaitUntil(() -> !service.isRefreshing(options));
+
+        assertTrue(store.loadCurrent(siteUrl)
+                .map(snapshot -> snapshot.pageFile("posts-1.xml").isPresent())
+                .orElse(false));
+        verify(snapshotBuilder, times(1)).build(any(), any());
+    }
+
+    @Test
     void deduplicatesConcurrentColdStartBuilds() throws Exception {
         var started = new CountDownLatch(1);
         var buildGate = Sinks.<SitemapBuildResult>one();

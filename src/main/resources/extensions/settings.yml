@@ -5,7 +5,7 @@ metadata:
 spec:
   forms:
     - group: sitemap
-      label: 站点地图设置
+      label: 基础设置
       formSchema:
         - $formkit: number
           name: refreshIntervalHours
