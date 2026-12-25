@@ -2,6 +2,7 @@ package run.halo.sitemap;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -163,6 +164,68 @@ class SitemapSnapshotBuilderTest {
         assertTrue(result.isEmpty());
         assertEquals(0, result.urlCount());
         assertFalse(Files.exists(directory.resolve("sitemap.xml")));
+    }
+
+    @Test
+    void failsBuildWhenAllSourcesFailAndCleansPartialPages() {
+        when(extensionGetter.getEnabledExtensions(SitemapSource.class))
+                .thenReturn(Flux.just(failingSource("broken"), new SitemapSource() {
+                    @Override
+                    public String name() {
+                        return "flaky";
+                    }
+
+                    @Override
+                    public Mono<SitemapPage> list(int page, int size) {
+                        if (page == 1) {
+                            return Mono.just(new SitemapPage(List.of(new SitemapEntry("/flaky/1")), true));
+                        }
+                        return Mono.error(new IllegalStateException("boom"));
+                    }
+                }));
+
+        StepVerifier.create(builder.build(options, directory))
+                .verifyErrorMatches(error -> error instanceof IllegalStateException
+                        && "All 2 sitemap source(s) failed".equals(error.getMessage()));
+
+        assertFalse(Files.exists(directory.resolve("sitemap.xml")));
+        assertFalse(Files.exists(directory.resolve("flaky-1.xml")));
+    }
+
+    @Test
+    void allowsEmptySnapshotWhenOneSourceSucceedsWithoutEntries() {
+        when(extensionGetter.getEnabledExtensions(SitemapSource.class))
+                .thenReturn(Flux.just(failingSource("broken"), pagedSource("healthy", List.of())));
+
+        var result = builder.build(options, directory).block();
+
+        assertNotNull(result);
+        assertTrue(result.isEmpty());
+        assertEquals(0, result.urlCount());
+    }
+
+    @Test
+    void skipsSourceWhoseNameThrows() {
+        when(extensionGetter.getEnabledExtensions(SitemapSource.class))
+                .thenReturn(Flux.just(
+                        new SitemapSource() {
+                            @Override
+                            public String name() {
+                                throw new IllegalStateException("bad name");
+                            }
+
+                            @Override
+                            public Mono<SitemapPage> list(int page, int size) {
+                                return Mono.just(new SitemapPage(List.of(new SitemapEntry("/ignored")), false));
+                            }
+                        },
+                        pagedSource("healthy", List.of(new SitemapEntry("/healthy")))));
+
+        var result = builder.build(options, directory).block();
+
+        assertNotNull(result);
+        assertEquals(List.of("healthy-1.xml"), result.pageFiles());
+        assertEquals(1, result.urlCount());
     }
 
     @Test

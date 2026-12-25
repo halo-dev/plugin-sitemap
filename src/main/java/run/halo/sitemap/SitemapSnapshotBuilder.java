@@ -42,14 +42,23 @@ public class SitemapSnapshotBuilder {
         return extensionGetter
                 .getEnabledExtensions(SitemapSource.class)
                 .collectList()
-                .map(this::normalizeSources)
-                .flatMap(sources -> buildSnapshot(sources, options, sitemapBuilder, directory));
+                .flatMap(sources ->
+                        buildSnapshot(normalizeSources(sources), sources.size(), options, sitemapBuilder, directory));
     }
 
     private List<NamedSource> normalizeSources(List<SitemapSource> sources) {
         Map<String, NamedSource> uniqueSources = new LinkedHashMap<>();
         for (SitemapSource source : sources) {
-            String name = source.name();
+            String name;
+            try {
+                name = source.name();
+            } catch (RuntimeException error) {
+                log.warn(
+                        "Skip sitemap source [{}] because its name could not be resolved: {}",
+                        source.getClass().getName(),
+                        error.toString());
+                continue;
+            }
             if (name == null || !SOURCE_NAME_PATTERN.matcher(name).matches()) {
                 log.warn(
                         "Skip sitemap source [{}] because its name [{}] is invalid",
@@ -76,8 +85,12 @@ public class SitemapSnapshotBuilder {
     }
 
     private Mono<SitemapBuildResult> buildSnapshot(
-            List<NamedSource> sources, SitemapGeneratorOptions options, SitemapBuilder sitemapBuilder, Path directory) {
-        var state = new BuildState(options, sitemapBuilder, directory);
+            List<NamedSource> sources,
+            int enabledSourceCount,
+            SitemapGeneratorOptions options,
+            SitemapBuilder sitemapBuilder,
+            Path directory) {
+        var state = new BuildState(options, sitemapBuilder, directory, enabledSourceCount);
         return Flux.fromIterable(sources)
                 .concatMap(source -> buildSource(source, state))
                 .then(Mono.fromCallable(state::finish));
@@ -90,8 +103,12 @@ public class SitemapSnapshotBuilder {
                     .expand(page ->
                             fetchPage(source, page).flatMap(result -> consumePage(source, writer, page, result)))
                     .then(Mono.<Void>fromRunnable(() -> {
+                        if (writer.isAborted()) {
+                            return;
+                        }
                         writer.finish();
                         state.add(writer.pages(), writer.urls());
+                        state.sourceSucceeded();
                     }))
                     .doOnError(error -> writer.abort());
         });
@@ -158,14 +175,21 @@ public class SitemapSnapshotBuilder {
         private final SitemapGeneratorOptions options;
         private final SitemapBuilder sitemapBuilder;
         private final Path directory;
+        private final int enabledSourceCount;
         private final UrlFingerprintSet seenUrls = new UrlFingerprintSet();
         private final List<PageRef> pages = new ArrayList<>();
         private int urlCount;
+        private int successfulSources;
 
-        private BuildState(SitemapGeneratorOptions options, SitemapBuilder sitemapBuilder, Path directory) {
+        private BuildState(
+                SitemapGeneratorOptions options,
+                SitemapBuilder sitemapBuilder,
+                Path directory,
+                int enabledSourceCount) {
             this.options = options;
             this.sitemapBuilder = sitemapBuilder;
             this.directory = directory;
+            this.enabledSourceCount = enabledSourceCount;
         }
 
         private void add(List<PageRef> sourcePages, UrlFingerprintSet sourceUrls) {
@@ -174,7 +198,14 @@ public class SitemapSnapshotBuilder {
             sourcePages.forEach(page -> urlCount += page.urlCount());
         }
 
+        private void sourceSucceeded() {
+            successfulSources++;
+        }
+
         private SitemapBuildResult finish() {
+            if (enabledSourceCount > 0 && successfulSources == 0) {
+                throw new IllegalStateException("All " + enabledSourceCount + " sitemap source(s) failed");
+            }
             if (pages.isEmpty()) {
                 return new SitemapBuildResult(List.of(), 0);
             }
@@ -226,6 +257,7 @@ public class SitemapSnapshotBuilder {
         private int currentUrlCount;
         private long currentBytes;
         private Instant currentLastModified;
+        private boolean aborted;
 
         private SourceWriter(String sourceName, BuildState state) {
             this.sourceName = sourceName;
@@ -317,6 +349,7 @@ public class SitemapSnapshotBuilder {
         }
 
         private void abort() {
+            aborted = true;
             closeQuietly();
             if (currentFile != null) {
                 deleteQuietly(currentFile);
@@ -327,6 +360,10 @@ public class SitemapSnapshotBuilder {
             }
             completedPages.clear();
             sourceUrls.clear();
+        }
+
+        private boolean isAborted() {
+            return aborted;
         }
 
         private List<PageRef> pages() {

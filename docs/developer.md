@@ -25,7 +25,7 @@ dependencies {
 }
 ```
 
-将 `1.4.0` 替换为实际使用的 sitemap 插件版本。请使用 `compileOnly`，不要将 API 打包进消费方插件：`SitemapSource` 和 `SitemapEntry` 由 sitemap 插件在运行时提供，重复打包会在插件类加载器隔离下产生两份接口类型，导致扩展无法被发现。
+将 `1.4.0` 替换为实际使用的 sitemap 插件版本。请使用 `compileOnly`，不要将 API 打包进消费方插件：`SitemapSource`、`SitemapPage` 和 `SitemapEntry` 由 sitemap 插件在运行时提供，重复打包会在插件类加载器隔离下产生两份接口类型，导致扩展无法被发现。
 
 正式版直接从 Maven Central 获取。验证尚未发布的版本时，可添加 Central Portal Snapshots 并使用根目录 `gradle.properties` 中的 SNAPSHOT 版本：
 
@@ -103,7 +103,7 @@ public class MomentsSitemapSource implements SitemapSource {
 - 只返回公开可访问的规范链接，不要包含草稿、非公开、已删除或重定向页面。
 - 不需要返回 `priority` 或 `changefreq`。
 - sitemap 插件会边读取边写入磁盘，并按最终 URL 全局去重，不需要插件自己处理跨来源重复。单个子 sitemap 最多包含 50,000 个 URL 且不超过 50MB，超过限制会自动拆分为 `{name}-1.xml`、`{name}-2.xml` 等。
-- 单页读取超时为 10 秒；任意一页超时或报错时，本次生成会跳过该来源并删除已经写出的部分文件，同时记录警告，不影响其他来源生成。
+- 单页读取超时为 10 秒；任意一页超时或报错时，本次生成会跳过该来源并删除已经写出的部分文件，同时记录警告，不影响其他来源生成。如果所有已启用来源都失败，本次重建会失败并保留上一代快照。
 
 ### 步骤 3：声明扩展
 
@@ -129,19 +129,20 @@ spec:
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import run.halo.app.extension.ReactiveExtensionClient;
 
 @Configuration
 @ConditionalOnClass(name = "run.halo.sitemap.SitemapSource")
 public class MomentsSitemapConfiguration {
 
     @Bean
-    public MomentsSitemapSource momentsSitemapSource() {
-        return new MomentsSitemapSource();
+    public MomentsSitemapSource momentsSitemapSource(ReactiveExtensionClient client) {
+        return new MomentsSitemapSource(client);
     }
 }
 ```
 
-实际实现中可以在 `MomentsSitemapSource` 中注入 `ReactiveExtensionClient` 等依赖查询自己的内容数据。
+示例通过 Bean 方法参数注入 `ReactiveExtensionClient`；实际实现也可以按同样方式注入其他依赖。
 
 ### 步骤 5：声明可选插件依赖
 
@@ -155,13 +156,13 @@ spec:
 
 当 sitemap 插件存在且版本满足要求时，消费方插件提供的 `SitemapSource` 会被自动发现；sitemap 插件不存在时，消费方插件不会受到影响。
 
-`pluginDependencies` 同时用于跨插件的类加载：Halo 会通过依赖的 sitemap 插件类加载器解析 `SitemapSource` 和 `SitemapEntry`。缺少该声明时，即使编译通过，运行时也可能找不到 API 类或出现接口类型不一致。
+`pluginDependencies` 同时用于跨插件的类加载：Halo 会通过依赖的 sitemap 插件类加载器解析 `SitemapSource`、`SitemapPage` 和 `SitemapEntry`。缺少该声明时，即使编译通过，运行时也可能找不到 API 类或出现接口类型不一致。
 
 使用 Halo Gradle 插件构建时，`@Configuration`、`@Component` 等组件会自动写入 `META-INF/plugin-components.idx`；如果自行打包，需要确保配置类包含在该索引中，否则 Spring 上下文不会注册对应的 `SitemapSource` Bean。
 
 ## 禁用某个来源
 
-每个 `ExtensionDefinition` 的 `metadata.name` 都是来源的稳定标识。Halo 的扩展点启用配置（`extensionPointEnabled`）中可以为 `sitemap-source` 维护启用的 `ExtensionDefinition` 名称列表；未出现在列表中的来源不会生成子 sitemap。例如禁用 `moment-sitemap-source` 后，`/sitemap.xml` 中不再出现 `/sitemaps/moments-1.xml`。
+每个 `ExtensionDefinition` 的 `metadata.name` 都是来源的稳定标识。Halo 的扩展点启用配置（`extensionPointEnabled`）中可以为 `sitemap-source` 维护启用的 `ExtensionDefinition` 名称列表；未出现在列表中的来源不会生成子 sitemap。例如禁用 `moments-sitemap-source` 后，`/sitemap.xml` 中不再出现 `/sitemaps/moments-1.xml`。
 
 ## Sitemap 输出结构
 
@@ -176,5 +177,5 @@ spec:
 - 站点地图快照保存在 Halo 工作目录的 `plugins/sitemap-cache` 目录中，新快照会先在临时目录中完整生成，再原子切换为当前版本；同时保留上一代快照，避免正在读取的子 sitemap 在刷新瞬间失效。
 - 在后台管理站的插件设置中，可以通过「自动刷新间隔（小时）」调整刷新周期，默认 6 小时，允许范围为 1 到 168 小时。
 - 快照过期后，`/sitemap.xml` 会立即返回旧快照，并在后台触发一次重建；同一站点的并发重建会合并为一次。重建失败时保留旧快照，并在一分钟内不重复重试。
-- 已有快照后，子 sitemap 请求只读取磁盘快照，不触发数据源查询；首次尚无快照时会先同步生成一次。历史内容变更会在下一次快照刷新时体现。
+- 已有快照后，子 sitemap 请求只读取磁盘快照，不触发数据源查询；首次尚无快照时会先同步生成一次。若首次生成失败或仍在重试退避期，请求会返回 `503 Service Unavailable`（`Retry-After` 为 60 秒）。历史内容变更会在下一次快照刷新时体现。
 - 卸载插件时会清理站点地图缓存目录。

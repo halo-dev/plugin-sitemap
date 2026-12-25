@@ -9,6 +9,8 @@ import org.apache.commons.lang3.StringUtils;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.BodyInserters;
@@ -16,6 +18,7 @@ import org.springframework.web.reactive.function.server.RouterFunction;
 import org.springframework.web.reactive.function.server.RouterFunctions;
 import org.springframework.web.reactive.function.server.ServerRequest;
 import org.springframework.web.reactive.function.server.ServerResponse;
+import reactor.core.publisher.Mono;
 import run.halo.app.infra.ExternalUrlSupplier;
 import run.halo.app.plugin.ReactiveSettingFetcher;
 
@@ -46,7 +49,8 @@ public class SitemapPluginConfig {
                                             .contentType(xmlMediaType)
                                             .body(BodyInserters.fromResource(
                                                     new FileSystemResource(snapshot.indexFile())));
-                                }))
+                                })
+                                .onErrorResume(error -> serviceUnavailable()))
                 .GET("/sitemaps/{filename}", accept(MediaType.TEXT_XML), request -> {
                     var filename = request.pathVariable("filename");
                     return snapshotService
@@ -54,8 +58,15 @@ public class SitemapPluginConfig {
                             .flatMap(page -> page.map(path -> ServerResponse.ok()
                                             .contentType(xmlMediaType)
                                             .body(BodyInserters.fromResource(new FileSystemResource(path))))
-                                    .orElseGet(() -> ServerResponse.notFound().build()));
+                                    .orElseGet(() -> ServerResponse.notFound().build()))
+                            .onErrorResume(error -> serviceUnavailable());
                 })
+                .build();
+    }
+
+    private static Mono<ServerResponse> serviceUnavailable() {
+        return ServerResponse.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(SitemapSnapshotService.REFRESH_RETRY_DELAY.toSeconds()))
                 .build();
     }
 

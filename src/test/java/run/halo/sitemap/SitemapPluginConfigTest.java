@@ -14,7 +14,9 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpRequest;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
 import reactor.core.publisher.Mono;
@@ -96,5 +98,30 @@ class SitemapPluginConfigTest {
                 .exchange()
                 .expectStatus()
                 .isNoContent();
+    }
+
+    @Test
+    void returnsServiceUnavailableWhenSnapshotIsTemporarilyUnavailable() {
+        when(snapshotService.getIndex(any())).thenReturn(Mono.error(new IllegalStateException("unavailable")));
+        when(snapshotService.getPage(any(), org.mockito.ArgumentMatchers.eq("posts-1.xml")))
+                .thenReturn(Mono.error(new IllegalStateException("unavailable")));
+
+        client.get()
+                .uri("/sitemap.xml")
+                .accept(MediaType.TEXT_XML)
+                .exchange()
+                .expectStatus()
+                .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE)
+                .expectHeader()
+                .valueEquals(HttpHeaders.RETRY_AFTER, "60");
+
+        client.get()
+                .uri("/sitemaps/posts-1.xml")
+                .accept(MediaType.TEXT_XML)
+                .exchange()
+                .expectStatus()
+                .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE)
+                .expectHeader()
+                .valueEquals(HttpHeaders.RETRY_AFTER, "60");
     }
 }
