@@ -1,0 +1,66 @@
+plugins {
+    id 'java-library'
+    id 'com.diffplug.spotless'
+    id 'com.vanniktech.maven.publish' version '0.37.0'
+}
+
+group = 'run.halo.sitemap'
+version = rootProject.version
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    compileOnly platform('run.halo.tools.platform:plugin:2.22.5')
+    compileOnly 'run.halo.app:api'
+    compileOnly 'io.projectreactor:reactor-core'
+}
+
+spotless {
+    java {
+        palantirJavaFormat('2.103.0').formatJavadoc(true)
+    }
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 21
+}
+
+mavenPublishing {
+    publishToMavenCentral()
+    signAllPublications()
+
+    coordinates('run.halo.sitemap', 'api', project.version.toString())
+
+    pom {
+        name = 'Sitemap API for Halo'
+        description = 'Java API for extending Halo Sitemap plugin'
+        url = 'https://github.com/halo-dev/plugin-sitemap'
+        licenses {
+            license {
+                name = 'The GNU General Public License v3.0'
+                url = 'https://www.gnu.org/licenses/gpl-3.0.en.html'
+            }
+        }
+        developers {
+            developer {
+                id = 'halo-dev'
+                name = 'Halo'
+                email = 'hi@halo.run'
+            }
+        }
+        scm {
+            url = 'https://github.com/halo-dev/plugin-sitemap'
+            connection = 'scm:git:git@github.com:halo-dev/plugin-sitemap.git'
+            developerConnection = 'scm:git:ssh://git@github.com:halo-dev/plugin-sitemap.git'
+        }
+    }
+}

@@ -13,18 +13,17 @@ import org.springframework.util.Assert;
 public final class UrlUtils {
 
     /**
-     * <p>Your Sitemap file must be UTF-8 encoded (you can generally do this when you save the
-     * file).</p>
-     * As with all XML files, any data values (including URLs) must use entity escape codes for
-     * the characters listed in the table below.
+     * Your Sitemap file must be UTF-8 encoded (you can generally do this when you save the file). As with all XML
+     * files, any data values (including URLs) must use entity escape codes for the characters listed in the table
+     * below.
      */
     public static String escapeSitemapUrl(String url) {
         Assert.notNull(url, "The url must not be null");
         return url.replace("&", "&amp;")
-            .replace("'", "&apos;")
-            .replace("\"", "&quot;")
-            .replace(">", "&gt;")
-            .replace("<", "&lt;");
+                .replace("'", "&apos;")
+                .replace("\"", "&quot;")
+                .replace(">", "&gt;")
+                .replace("<", "&lt;");
     }
 
     public static URI toURI(String s) {

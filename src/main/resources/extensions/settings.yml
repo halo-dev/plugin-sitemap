@@ -4,6 +4,19 @@ metadata:
   name: sitemap-settings
 spec:
   forms:
+    - group: sitemap
+      label: 站点地图设置
+      formSchema:
+        - $formkit: number
+          name: refreshIntervalHours
+          id: refreshIntervalHours
+          label: 自动刷新间隔（小时）
+          help: 站点地图快照会保存到磁盘；访问时发现超过此间隔后先返回旧快照，再在后台重建，不阻塞访问。
+          value: 6
+          min: 1
+          max: 168
+          step: 1
+          validation: required|between:1,168
     - group: robots
       label: robots.txt 设置
       formSchema:

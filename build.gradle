@@ -1,6 +1,7 @@
 plugins {
     id "io.freefair.lombok" version "9.1.0"
     id "run.halo.plugin.devtools" version "0.6.2"
+    id "com.diffplug.spotless" version "8.11.0"
     id 'java'
 }
 
@@ -12,15 +13,23 @@ repositories {
 
 dependencies {
     implementation platform('run.halo.tools.platform:plugin:2.22.5')
+    implementation project(':api')
     compileOnly 'run.halo.app:api'
 
     testImplementation 'run.halo.app:api'
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'io.projectreactor:reactor-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
 test {
     useJUnitPlatform()
+}
+
+spotless {
+    java {
+        palantirJavaFormat('2.103.0').formatJavadoc(true)
+    }
 }
 
 java {
@@ -32,4 +41,8 @@ java {
 tasks.withType(JavaCompile).configureEach {
     options.encoding = "UTF-8"
     options.release = 21
+}
+
+tasks.named('jar') {
+    dependsOn(':api:jar')
 }

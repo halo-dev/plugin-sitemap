@@ -2,7 +2,7 @@ package run.halo.sitemap;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.util.ArrayList;
+import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -16,16 +16,12 @@ class SitemapBuilderTest {
 
     @Test
     void buildSitemapXml() {
-        List<SitemapEntry> entries = new ArrayList<>();
-        entries.add(SitemapEntry.builder()
-            .loc("https://halo.run/about")
-            .lastmod("2022-11-12T13:57:43.898+0800")
-            .build());
-        entries.add(SitemapEntry.builder()
-            .loc("https://halo.run/categories")
-            .lastmod("2022-11-12T13:57:43.898+0800")
-            .build());
+        var lastModified = Instant.parse("2022-11-12T05:57:43Z");
+        List<SitemapXmlEntry> entries = List.of(
+                new SitemapXmlEntry("https://halo.run/about", lastModified),
+                new SitemapXmlEntry("https://halo.run/categories", lastModified));
         String s = new SitemapBuilder().buildSitemapXml(entries);
+        var lastmod = W3cDatetimeFormat.format(lastModified);
         assertEquals("""
             <?xml version="1.0" encoding="UTF-8"?>
             <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
@@ -36,13 +32,29 @@ class SitemapBuilderTest {
                     xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"
                     xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">
             <url><loc>https://halo.run/about</loc>
-            <lastmod>2022-11-12T13:57:43.898+0800</lastmod>
+            <lastmod>%s</lastmod>
             </url>
             <url><loc>https://halo.run/categories</loc>
-            <lastmod>2022-11-12T13:57:43.898+0800</lastmod>
+            <lastmod>%s</lastmod>
             </url>
 
             </urlset>
-            """, s);
+            """.formatted(lastmod, lastmod), s);
+    }
+
+    @Test
+    void buildSitemapIndexXml() {
+        var lastModified = Instant.parse("2024-05-06T07:17:15Z");
+        var entries = List.of(
+                new SitemapXmlEntry("https://halo.run/sitemaps/posts-1.xml", lastModified),
+                new SitemapXmlEntry("https://halo.run/sitemaps/tags-1.xml", null));
+        String xml = new SitemapBuilder().buildSitemapIndexXml(entries);
+        assertEquals("""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+            <sitemap><loc>https://halo.run/sitemaps/posts-1.xml</loc><lastmod>%s</lastmod></sitemap>
+            <sitemap><loc>https://halo.run/sitemaps/tags-1.xml</loc></sitemap>
+            </sitemapindex>
+            """.formatted(W3cDatetimeFormat.format(lastModified)), xml);
     }
 }

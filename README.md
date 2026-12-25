@@ -2,7 +2,11 @@
 
 Halo 2.0 的站点 Sitemap 链接生成插件
 
-安装插件之后会提供一个 `http://your-host/sitemap.xml` 的链接作为站点的 Sitemap。
+安装插件之后会提供一个 `http://your-host/sitemap.xml` 的链接作为站点地图索引，并按来源生成 `http://your-host/sitemaps/{name}-{page}.xml` 子站点地图。站点地图快照会保存到磁盘，访问时直接读取；超过刷新间隔后会先返回旧快照并在后台重建。自动刷新间隔可在插件设置中调整，默认 6 小时。
+
+其他插件可以通过 `SitemapSource` 扩展点向站点地图提供公开页面链接，接入方式见 [开发文档](docs/developer.md)。
+
+扩展点 API 坐标：`run.halo.sitemap:api:1.4.0`（Maven Central）。`main` 分支推送会发布 `gradle.properties` 中的 SNAPSHOT 版本，推送 `v*` 标签会发布对应的正式版本。
 
 ## 使用方式
 
