@@ -1,5 +1,6 @@
 package run.halo.sitemap;
 
+import java.net.URL;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -90,10 +91,14 @@ public class SitemapSnapshotService {
             return Mono.error(new IllegalStateException(
                     "Sitemap snapshot is temporarily unavailable for " + options.getSiteUrl()));
         }
-        return refresh(options);
+        return refresh(options, true);
     }
 
     public Mono<SitemapSnapshot> refresh(SitemapGeneratorOptions options) {
+        return refresh(options, false);
+    }
+
+    private Mono<SitemapSnapshot> refresh(SitemapGeneratorOptions options, boolean reuseAvailableSnapshot) {
         var siteUrl = options.getSiteUrl();
         return Mono.defer(() -> {
             var siteKey = snapshotStore.siteKey(siteUrl);
@@ -108,15 +113,18 @@ public class SitemapSnapshotService {
                 return previous;
             }
             var startedAt = System.nanoTime();
-            Mono.defer(() -> buildAndPublish(options))
+            Mono.defer(() -> {
+                        if (reuseAvailableSnapshot) {
+                            return loadAvailableOrBuild(options, siteKey, siteUrl);
+                        }
+                        return buildAndPublish(options);
+                    })
                     .doOnSuccess(snapshot -> {
                         retryAfter.remove(siteKey);
-                        log.info(
-                                "Generated sitemap snapshot for {} in {} ms: {} URLs, {} child sitemaps",
+                        log.debug(
+                                "Sitemap snapshot ready for {} in {} ms",
                                 siteUrl,
-                                Duration.ofNanos(System.nanoTime() - startedAt).toMillis(),
-                                snapshot.urlCount(),
-                                snapshot.pageFiles().size());
+                                Duration.ofNanos(System.nanoTime() - startedAt).toMillis());
                     })
                     .doOnError(error -> {
                         retryAfter.put(siteKey, clock.instant().plus(REFRESH_RETRY_DELAY));
@@ -128,8 +136,18 @@ public class SitemapSnapshotService {
         });
     }
 
+    private Mono<SitemapSnapshot> loadAvailableOrBuild(SitemapGeneratorOptions options, String siteKey, URL siteUrl) {
+        if (isInBackoff(siteKey)) {
+            return Mono.error(new IllegalStateException("Sitemap snapshot is temporarily unavailable for " + siteUrl));
+        }
+        return Mono.fromCallable(() -> snapshotStore.loadCurrent(siteUrl))
+                .subscribeOn(Schedulers.boundedElastic())
+                .flatMap(current -> current.isPresent() ? Mono.just(current.get()) : buildAndPublish(options));
+    }
+
     private Mono<SitemapSnapshot> buildAndPublish(SitemapGeneratorOptions options) {
         var siteUrl = options.getSiteUrl();
+        var startedAt = System.nanoTime();
         return Mono.fromCallable(() -> snapshotStore.createStagingDirectory(siteUrl))
                 .subscribeOn(Schedulers.boundedElastic())
                 .flatMap(staging -> Mono.defer(() -> snapshotBuilder.build(options, staging))
@@ -143,7 +161,13 @@ public class SitemapSnapshotService {
                                 .subscribeOn(Schedulers.boundedElastic()))
                         .onErrorResume(error -> Mono.fromRunnable(() -> snapshotStore.discard(staging))
                                 .subscribeOn(Schedulers.boundedElastic())
-                                .then(Mono.<SitemapSnapshot>error(error))));
+                                .then(Mono.<SitemapSnapshot>error(error))))
+                .doOnSuccess(snapshot -> log.info(
+                        "Generated sitemap snapshot for {} in {} ms: {} URLs, {} child sitemaps",
+                        siteUrl,
+                        Duration.ofNanos(System.nanoTime() - startedAt).toMillis(),
+                        snapshot.urlCount(),
+                        snapshot.pageFiles().size()));
     }
 
     private void refreshInBackground(SitemapGeneratorOptions options) {

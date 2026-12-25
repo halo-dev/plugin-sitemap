@@ -23,8 +23,10 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.BeforeEach;
@@ -229,6 +231,28 @@ class SitemapSnapshotServiceTest {
         assertNull(error.get());
         assertFalse(store.loadCurrent(siteUrl).isEmpty());
         verify(snapshotBuilder, times(1)).build(any(), any());
+    }
+
+    @Test
+    void reusesSnapshotWhenColdStartRecheckFindsPublishedSnapshot() throws IOException {
+        var published = publish(List.of("posts-1.xml"), clock.instant());
+        var firstLoad = new AtomicBoolean(true);
+        var staleStore = new SitemapSnapshotStore(cacheRoot) {
+            @Override
+            Optional<SitemapSnapshot> loadCurrent(URL url) {
+                if (firstLoad.compareAndSet(true, false)) {
+                    return Optional.empty();
+                }
+                return super.loadCurrent(url);
+            }
+        };
+        var coldStartService = new SitemapSnapshotService(snapshotBuilder, staleStore, settingsProvider, clock);
+
+        var snapshot = coldStartService.getIndex(options).block();
+
+        assertNotNull(snapshot);
+        assertEquals(published.generationId(), snapshot.generationId());
+        verifyNoInteractions(snapshotBuilder);
     }
 
     private SitemapSnapshot publish(List<String> pageFiles, Instant generatedAt) throws IOException {
