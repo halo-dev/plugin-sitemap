@@ -15,6 +15,6 @@ jobs:
     with:
       app-id: app-QDFMI
       ui-path: "ui"
-      pnpm-version: 10
+      pnpm-version: 12
       node-version: 24
       java-version: 21

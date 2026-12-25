@@ -1,0 +1,11 @@
+allowBuilds:
+  '@parcel/watcher': true
+  core-js: true
+  esbuild: true
+minimumReleaseAgeExclude:
+  - '@bramus/specificity@2.4.7'
+  - '@isaacs/nonrecursive-glob-match@1.1.11'
+  - '@tanstack/table-core@9.3.8'
+  - '@tanstack/vue-table@9.3.8'
+  - ajv@6.15.1
+  - minimatch@11.0.23
