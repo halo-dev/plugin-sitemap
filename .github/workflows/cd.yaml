@@ -18,3 +18,5 @@ jobs:
       pnpm-version: 12
       node-version: 24
       java-version: 21
+      sync-github-readme: true
+
