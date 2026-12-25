@@ -18,6 +18,7 @@ import {
     VTable,
     VTag,
 } from '@halo-dev/components'
+import { utils } from '@halo-dev/ui-shared'
 import { isAxiosError } from 'axios'
 import { computed, inject, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { Ref } from 'vue'
@@ -262,22 +263,17 @@ function formatDateTime(value?: string | null) {
     if (!value) {
         return '—'
     }
-    const date = new Date(value)
-    if (Number.isNaN(date.getTime())) {
-        return value
-    }
-    const pad = (part: number) => String(part).padStart(2, '0')
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+    return utils.date.format(value, 'YYYY-MM-DD HH:mm:ss')
 }
 
 function formatLastModified(value?: string) {
     if (!value) {
         return '—'
     }
-    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-        return value
-    }
-    return formatDateTime(value)
+    return utils.date.format(
+        value,
+        /^\d{4}-\d{2}-\d{2}$/.test(value) ? 'YYYY-MM-DD' : 'YYYY-MM-DD HH:mm:ss',
+    )
 }
 
 const fileTableColumn = createTableColumnHelper<SitemapFileInfo>()
@@ -1211,6 +1207,10 @@ onBeforeUnmount(() => {
         font-size: 12px;
         line-height: 1.2;
         white-space: nowrap;
+    }
+
+    .files-card {
+        overflow: hidden;
     }
 
     .panel-loading {
