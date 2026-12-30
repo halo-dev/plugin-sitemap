@@ -1,6 +1,7 @@
 package run.halo.sitemap;
 
 import java.time.Duration;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -31,6 +32,17 @@ public class SitemapSettingsProvider {
                     log.warn("Failed to read sitemap settings, using default refresh interval", error);
                     return Mono.just(DEFAULT_REFRESH_INTERVAL);
                 });
+    }
+
+    public Mono<List<String>> getQuerySuffixes() {
+        return Mono.defer(() -> settingFetcher.get(SETTINGS_GROUP))
+                .mapNotNull(node -> node.get("querySuffixes"))
+                .map(node -> node.asText("").lines()
+                        .map(String::strip)
+                        .filter(line -> line.matches("[?][a-zA-Z0-9._~-]+=[a-zA-Z0-9._~-]+"))
+                        .distinct()
+                        .toList())
+                .defaultIfEmpty(List.of());
     }
 
     private static int clamp(int hours) {
