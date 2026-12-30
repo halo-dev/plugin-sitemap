@@ -8,6 +8,8 @@ Halo 的站点 Sitemap 链接生成插件
 
 其他插件可以通过 `SitemapSource` 扩展点向站点地图提供公开页面链接，接入方式见 [开发文档](docs/developer.md)。
 
+在 Halo 商城版中，已发布的商城商品会自动通过 `products` 来源加入站点地图。
+
 ![](./images/preview.png)
 
 ## 使用方式

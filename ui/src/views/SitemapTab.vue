@@ -50,9 +50,10 @@ const SOURCE_LABELS: Record<string, string> = {
     categories: '分类',
     tags: '标签',
     'list-pages': '列表页',
+    products: '商品',
 }
 
-const SOURCE_ORDER = ['posts', 'pages', 'categories', 'tags', 'list-pages']
+const SOURCE_ORDER = ['posts', 'pages', 'categories', 'tags', 'list-pages', 'products']
 
 const plugin = inject<Ref<Plugin | undefined>>('plugin')
 const pluginName = computed(() => plugin?.value?.metadata?.name || 'PluginSitemap')

@@ -95,7 +95,7 @@ public class MomentsSitemapSource implements SitemapSource {
 接口说明：
 
 - `name()` 必须全局唯一，且只包含小写字母、数字和连字符，例如 `moments`、`docsme-docs`。该值会用于子 sitemap 路径 `/sitemaps/{name}-{page}.xml`，发布后请保持稳定。
-- 内置来源使用了 `posts`、`pages`、`categories`、`tags`、`list-pages`，第三方来源应避免同名；名称冲突时只保留先被发现的来源并记录警告。
+- 内置来源使用了 `posts`、`pages`、`categories`、`tags`、`list-pages`、`products`，第三方来源应避免同名；名称冲突时只保留先被发现的来源并记录警告。其中 `products` 来源读取 Halo 商城版通过 `LocalizableDataSource` 提供的 `ecommerce.halo.run/v1alpha1 Product` 数据，仅收录已发布且允许索引的商品。
 - `list(int page, int size)` 从 `1` 开始按页读取，sitemap 插件会持续调用直到 `SitemapPage.hasNext()` 返回 `false`。插件当前传入的 `size` 为 `1000`，实现方应使用这个大小做分页查询，不要一次性读取全部数据再在内存中截断，也不能返回超过 `size` 条数据。过滤后中间页可以暂时为空但继续返回 `hasNext=true`，连续 100 页没有新增 URL 时插件会停止读取该来源。
 - `SitemapPage` 包含当前页的 `List<SitemapEntry>` 和 `hasNext`。使用 `ListResult.hasNext()` 即可正确表达是否还有下一页；最后一页返回 `false`。
 - `loc` 返回原始 URL 或站内路径，不需要拼域名、不需要做 XML 转义。推荐返回以 `/` 开头的站内路径，由 sitemap 插件根据当前站点地址解析。`loc` 需是符合 URI 规范的地址，空格和非 ASCII 字符应使用 URL 编码。
