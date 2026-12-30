@@ -6,6 +6,7 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
@@ -22,6 +23,14 @@ class SitemapSettingsProviderTest {
     void setUp() {
         settingFetcher = mock(ReactiveSettingFetcher.class);
         provider = new SitemapSettingsProvider(settingFetcher);
+    }
+
+    @Test
+    void readsDistinctQuerySuffixesAndIgnoresInvalidLines() {
+        var node = MAPPER.createObjectNode().put("querySuffixes", " ?lang=en\n?lang=en\n#bad\n?lang=zh-CN");
+        when(settingFetcher.get(SitemapSettingsProvider.SETTINGS_GROUP)).thenReturn(Mono.just(node));
+
+        assertEquals(List.of("?lang=en", "?lang=zh-CN"), provider.getQuerySuffixes().block());
     }
 
     @Test

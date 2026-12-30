@@ -31,16 +31,40 @@ class SitemapSnapshotBuilderTest {
     private Path directory;
 
     private ExtensionGetter extensionGetter;
+    private SitemapSettingsProvider settings;
     private SitemapSnapshotBuilder builder;
     private SitemapGeneratorOptions options;
 
     @BeforeEach
     void setUp() throws MalformedURLException {
         extensionGetter = mock(ExtensionGetter.class);
-        builder = new SitemapSnapshotBuilder(extensionGetter);
+        settings = mock(SitemapSettingsProvider.class);
+        when(settings.getQuerySuffixes()).thenReturn(Mono.just(List.of()));
+        builder = new SitemapSnapshotBuilder(extensionGetter, settings);
         options = SitemapGeneratorOptions.builder()
                 .siteUrl(new URL("https://halo.run"))
                 .build();
+    }
+
+    @Test
+    void addsQueryVariantsBeforeFragmentsWithoutRepeatingParametersOrUrls() throws IOException {
+        when(settings.getQuerySuffixes()).thenReturn(Mono.just(List.of("?lang=en")));
+        when(extensionGetter.getEnabledExtensions(SitemapSource.class))
+                .thenReturn(Flux.just(pagedSource(
+                        "posts",
+                        List.of(
+                                new SitemapEntry("/a"),
+                                new SitemapEntry("/a?lang=en"),
+                                new SitemapEntry("/b?page=1#intro"),
+                                new SitemapEntry("/c?lang=fr")))));
+
+        var result = builder.build(options, directory).block();
+
+        assertEquals(5, result.urlCount());
+        var xml = Files.readString(directory.resolve("posts-1.xml"));
+        assertTrue(xml.contains("<loc>https://halo.run/a</loc>"));
+        assertTrue(xml.contains("<loc>https://halo.run/a?lang=en</loc>"));
+        assertTrue(xml.contains("<loc>https://halo.run/b?page=1&amp;lang=en#intro</loc>"));
     }
 
     @Test

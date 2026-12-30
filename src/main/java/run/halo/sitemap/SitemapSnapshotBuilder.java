@@ -36,14 +36,21 @@ public class SitemapSnapshotBuilder {
     private static final Pattern SOURCE_NAME_PATTERN = Pattern.compile("[a-z0-9][a-z0-9-]*");
 
     private final ExtensionGetter extensionGetter;
+    private final SitemapSettingsProvider settingsProvider;
 
     public Mono<SitemapBuildResult> build(SitemapGeneratorOptions options, Path directory) {
         var sitemapBuilder = new SitemapBuilder(options.getDateTimeFormatter());
         return extensionGetter
                 .getEnabledExtensions(SitemapSource.class)
                 .collectList()
-                .flatMap(sources ->
-                        buildSnapshot(normalizeSources(sources), sources.size(), options, sitemapBuilder, directory));
+                .zipWith(settingsProvider.getQuerySuffixes())
+                .flatMap(pair -> buildSnapshot(
+                        normalizeSources(pair.getT1()),
+                        pair.getT1().size(),
+                        options,
+                        sitemapBuilder,
+                        directory,
+                        pair.getT2()));
     }
 
     private List<NamedSource> normalizeSources(List<SitemapSource> sources) {
@@ -89,8 +96,9 @@ public class SitemapSnapshotBuilder {
             int enabledSourceCount,
             SitemapGeneratorOptions options,
             SitemapBuilder sitemapBuilder,
-            Path directory) {
-        var state = new BuildState(options, sitemapBuilder, directory, enabledSourceCount);
+            Path directory,
+            List<String> suffixes) {
+        var state = new BuildState(options, sitemapBuilder, directory, enabledSourceCount, suffixes);
         return Flux.fromIterable(sources)
                 .concatMap(source -> buildSource(source, state))
                 .then(Mono.fromCallable(state::finish));
@@ -176,6 +184,7 @@ public class SitemapSnapshotBuilder {
         private final SitemapBuilder sitemapBuilder;
         private final Path directory;
         private final int enabledSourceCount;
+        private final List<String> suffixes;
         private final UrlFingerprintSet seenUrls = new UrlFingerprintSet();
         private final List<PageRef> pages = new ArrayList<>();
         private int urlCount;
@@ -185,7 +194,9 @@ public class SitemapSnapshotBuilder {
                 SitemapGeneratorOptions options,
                 SitemapBuilder sitemapBuilder,
                 Path directory,
-                int enabledSourceCount) {
+                int enabledSourceCount,
+                List<String> suffixes) {
+            this.suffixes = suffixes;
             this.options = options;
             this.sitemapBuilder = sitemapBuilder;
             this.directory = directory;
@@ -267,40 +278,60 @@ public class SitemapSnapshotBuilder {
         private int write(List<SitemapEntry> entries) {
             var written = 0;
             for (var entry : entries) {
-                var normalized = normalizeEntry(sourceName, entry, state.options);
-                if (normalized == null) {
+                written += writeEntry(entry);
+                if (entry == null || StringUtils.isBlank(entry.loc())) {
                     continue;
                 }
-                var loc = normalized.loc();
-                var fingerprint = state.seenUrls.fingerprint(loc);
-                if (state.seenUrls.contains(fingerprint) || !sourceUrls.addIfAbsent(fingerprint)) {
-                    continue;
-                }
-                var entryXml = state.sitemapBuilder.buildUrlEntryXml(normalized);
-                var entryBytes = entryXml.getBytes(StandardCharsets.UTF_8).length;
-                if (writer != null
-                        && (currentUrlCount >= MAX_URLS_PER_SITEMAP
-                                || currentBytes + entryBytes > MAX_SITEMAP_SIZE_BYTES)) {
-                    closeCurrentPage();
-                }
-                if (writer == null) {
-                    openNextPage();
-                }
-                try {
-                    writer.write(entryXml);
-                } catch (IOException e) {
-                    throw new UncheckedIOException("Failed to write sitemap page " + currentFile, e);
-                }
-                currentUrlCount++;
-                currentBytes += entryBytes;
-                written++;
-                if (normalized.lastModifiedTime() != null
-                        && (currentLastModified == null
-                                || normalized.lastModifiedTime().isAfter(currentLastModified))) {
-                    currentLastModified = normalized.lastModifiedTime();
+                for (String suffix : state.suffixes) {
+                    String loc = entry.loc();
+                    int hash = loc.indexOf('#');
+                    String base = hash < 0 ? loc : loc.substring(0, hash);
+                    String query = suffix.substring(1);
+                    String key = query.substring(0, query.indexOf('=') + 1);
+                    int question = base.indexOf('?');
+                    if (question >= 0 && ("&" + base.substring(question + 1)).contains("&" + key)) {
+                        continue;
+                    }
+                    String variant = base + (question < 0 ? "?" : "&") + query + loc.substring(base.length());
+                    written += writeEntry(new SitemapEntry(variant, entry.lastModifiedTime()));
                 }
             }
             return written;
+        }
+
+        private int writeEntry(SitemapEntry entry) {
+            var normalized = normalizeEntry(sourceName, entry, state.options);
+            if (normalized == null) {
+                return 0;
+            }
+            var loc = normalized.loc();
+            var fingerprint = state.seenUrls.fingerprint(loc);
+            if (state.seenUrls.contains(fingerprint) || !sourceUrls.addIfAbsent(fingerprint)) {
+                return 0;
+            }
+            var entryXml = state.sitemapBuilder.buildUrlEntryXml(normalized);
+            var entryBytes = entryXml.getBytes(StandardCharsets.UTF_8).length;
+            if (writer != null
+                    && (currentUrlCount >= MAX_URLS_PER_SITEMAP
+                            || currentBytes + entryBytes > MAX_SITEMAP_SIZE_BYTES)) {
+                closeCurrentPage();
+            }
+            if (writer == null) {
+                openNextPage();
+            }
+            try {
+                writer.write(entryXml);
+            } catch (IOException e) {
+                throw new UncheckedIOException("Failed to write sitemap page " + currentFile, e);
+            }
+            currentUrlCount++;
+            currentBytes += entryBytes;
+            if (normalized.lastModifiedTime() != null
+                    && (currentLastModified == null
+                            || normalized.lastModifiedTime().isAfter(currentLastModified))) {
+                currentLastModified = normalized.lastModifiedTime();
+            }
+            return 1;
         }
 
         private void openNextPage() {

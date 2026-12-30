@@ -17,6 +17,12 @@ spec:
           max: 168
           step: 1
           validation: required|between:1,168
+        - $formkit: textarea
+          name: querySuffixes
+          label: 附加查询后缀
+          help: 每行一个，如 ?lang=en。保留原链接，已有同名参数时跳过该后缀。保存后刷新快照生效。
+          rows: 3
+          value: ""
     - group: robots
       label: robots.txt 设置
       formSchema:
